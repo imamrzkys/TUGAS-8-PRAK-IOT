@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "author": "Imam Rizki Saputra",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 40, "left": -120, "attrs": {} },
+    { "type": "wokwi-servo", "id": "servo_base", "top": -80, "left": 180, "attrs": {} },
+    { "type": "wokwi-servo", "id": "servo_shoulder", "top": 20, "left": 180, "attrs": {} },
+    { "type": "wokwi-servo", "id": "servo_elbow", "top": 120, "left": 180, "attrs": {} },
+    { "type": "wokwi-servo", "id": "servo_gripper", "top": 220, "left": 180, "attrs": {} },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_home",
+      "top": -40,
+      "left": -300,
+      "attrs": { "color": "blue", "label": "HOME" }
+    },
+    { "type": "wokwi-slide-switch", "id": "limit_switch", "top": 80, "left": -280, "attrs": {} },
+    {
+      "type": "wokwi-led",
+      "id": "led_alarm",
+      "top": 198,
+      "left": -341.8,
+      "attrs": { "color": "red", "label": "LIMIT" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 235,
+      "left": -250,
+      "attrs": { "value": "220" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ],
+    [ "servo_base:GND", "esp:GND.1", "black", [ "h-40", "v220" ] ],
+    [ "servo_base:V+", "esp:VIN", "red", [ "h-50", "v270", "h-260" ] ],
+    [ "servo_base:PWM", "esp:D13", "orange", [ "h-340", "v200" ] ],
+    [ "servo_shoulder:GND", "esp:GND.1", "black", [ "h-40", "v120" ] ],
+    [ "servo_shoulder:V+", "esp:VIN", "red", [ "h-50", "v170", "h-260" ] ],
+    [ "servo_shoulder:PWM", "esp:D14", "yellow", [ "v-60.2", "h-330", "v131.2" ] ],
+    [ "servo_elbow:GND", "esp:GND.1", "black", [ "h-40", "v20" ] ],
+    [ "servo_elbow:V+", "esp:VIN", "red", [ "h-55.2", "v79.7", "h-259.2", "v-60.7" ] ],
+    [ "servo_elbow:PWM", "esp:D27", "green", [ "h-320", "v10" ] ],
+    [ "servo_gripper:GND", "esp:GND.1", "black", [ "h-40", "v-80" ] ],
+    [ "servo_gripper:V+", "esp:VIN", "red", [ "h-50", "v-30", "h-274", "v-51" ] ],
+    [ "servo_gripper:PWM", "esp:D26", "blue", [ "h-310", "v-90" ] ],
+    [ "btn_home:1.r", "esp:D32", "cyan", [ "h40", "v120" ] ],
+    [ "btn_home:2.r", "esp:GND.2", "black", [ "h20", "v200" ] ],
+    [ "limit_switch:2", "esp:D33", "purple", [ "v40", "h110" ] ],
+    [ "limit_switch:3", "esp:GND.2", "black", [ "v80", "h120" ] ],
+    [ "led_alarm:A", "r1:1", "red", [ "v0" ] ],
+    [ "r1:2", "esp:D25", "red", [ "h40", "v-100" ] ],
+    [ "led_alarm:C", "esp:GND.2", "black", [ "v20", "h202", "v-71" ] ]
+  ],
+  "dependencies": {}
+}

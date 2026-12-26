@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IoT 3-DoF + Gripper Robot Arm Control Dashboard</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background-color: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; justify-content: center; }
+    .container { max-width: 720px; width: 100%; background: #1e293b; border-radius: 16px; padding: 28px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    h1 { margin-top: 0; font-size: 1.45rem; color: #38bdf8; text-align: center; }
+    .status-bar { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 12px 16px; border-radius: 10px; margin-bottom: 14px; border: 1px solid #334155; }
+    .badge { padding: 4px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: bold; }
+    .connected { background: #166534; color: #4ade80; }
+    .disconnected { background: #991b1b; color: #fca5a5; }
+    .safe { background: #166534; color: #4ade80; }
+    .danger { background: #dc2626; color: #ffffff; animation: blink 1s infinite; }
+    @keyframes blink { 50% { opacity: 0.55; } }
+
+    .alert-banner { display: none; background: #7f1d1d; border: 2px solid #ef4444; color: #fee2e2; padding: 14px; border-radius: 10px; margin-bottom: 16px; font-weight: bold; text-align: center; }
+    .alert-banner.active { display: block; }
+
+    .config-box { display: flex; gap: 10px; margin-bottom: 20px; }
+    input[type="text"] { flex: 1; padding: 10px 14px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 0.95rem; }
+    button { padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; transition: 0.2s; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: #0284c7; color: white; }
+    .btn-primary:hover:not(:disabled) { background: #0369a1; }
+
+    .telemetry-panel { background: #0f172a; padding: 14px 18px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #334155; }
+    .telemetry-title { font-size: 0.9rem; color: #94a3b8; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    .telemetry-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; text-align: center; }
+    .tele-card { background: #1e293b; padding: 10px; border-radius: 8px; border: 1px solid #334155; }
+    .tele-label { font-size: 0.75rem; color: #94a3b8; }
+    .tele-value { font-size: 1.2rem; font-weight: bold; color: #4ade80; font-family: monospace; margin-top: 4px; }
+
+    .control-group { background: #0f172a; padding: 14px 18px; border-radius: 12px; margin-bottom: 12px; border: 1px solid #334155; }
+    .label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 600; }
+    .input-wrap { display: flex; align-items: center; gap: 6px; }
+    input[type="number"] { width: 70px; padding: 4px 8px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #38bdf8; font-family: monospace; font-size: 1rem; font-weight: bold; text-align: center; }
+    input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; height: 8px; }
+
+    .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 18px; }
+    .btn-preset { background: #334155; color: #e2e8f0; padding: 12px; }
+    .btn-preset:hover:not(:disabled) { background: #475569; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Kendali Robot Arm 3-DoF Spasial + Gripper (ESP32 IoT)</h1>
+
+    <!-- Status Broker MQTT -->
+    <div class="status-bar">
+      <span>Status Broker MQTT:</span>
+      <span id="statusBadge" class="badge disconnected">Terputus</span>
+    </div>
+
+    <!-- Banner Peringatan Limit Switch -->
+    <div id="limitBanner" class="alert-banner">
+      ⚠️ PERINGATAN: LIMIT REACHED! Limit Switch di Wokwi aktif — pergerakan servo dihentikan otomatis.
+    </div>
+
+    <!-- Input Device ID -->
+    <div class="config-box">
+      <input type="text" id="deviceId" value="arm_iot_01" placeholder="Masukkan Device ID ESP32">
+      <button class="btn-primary" onclick="connectMQTT()">Hubungkan</button>
+    </div>
+
+    <!-- Panel Monitoring Telemetri -->
+    <div class="telemetry-panel">
+      <div class="telemetry-title">
+        <span>📡 Monitoring Telemetri Aktual (Umpan Balik ESP32)</span>
+        <span id="safetyBadge" class="badge safe">STATUS: AMAN</span>
+      </div>
+      <div class="telemetry-grid">
+        <div class="tele-card">
+          <div class="tele-label">Base (θ1)</div>
+          <div class="tele-value" id="tele-base">90°</div>
+        </div>
+        <div class="tele-card">
+          <div class="tele-label">Shoulder (θ2)</div>
+          <div class="tele-value" id="tele-shoulder">90°</div>
+        </div>
+        <div class="tele-card">
+          <div class="tele-label">Elbow (θ3)</div>
+          <div class="tele-value" id="tele-elbow">90°</div>
+        </div>
+        <div class="tele-card">
+          <div class="tele-label">Gripper</div>
+          <div class="tele-value" id="tele-gripper">90°</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Joint 1: Base -->
+    <div class="control-group">
+      <div class="label-row">
+        <span>1. Base / Body (θ1 - Sumbu z0)</span>
+        <div class="input-wrap">
+          <input type="number" id="num-base" min="0" max="180" value="90" onchange="syncFromNumber('base', this.value)">
+          <span>°</span>
+        </div>
+      </div>
+      <input type="range" id="slider-base" min="0" max="180" value="90" oninput="syncFromSlider('base', this.value)">
+    </div>
+
+    <!-- Joint 2: Shoulder -->
+    <div class="control-group">
+      <div class="label-row">
+        <span>2. Shoulder (θ2 - Sumbu z1)</span>
+        <div class="input-wrap">
+          <input type="number" id="num-shoulder" min="0" max="180" value="90" onchange="syncFromNumber('shoulder', this.value)">
+          <span>°</span>
+        </div>
+      </div>
+      <input type="range" id="slider-shoulder" min="0" max="180" value="90" oninput="syncFromSlider('shoulder', this.value)">
+    </div>
+
+    <!-- Joint 3: Elbow -->
+    <div class="control-group">
+      <div class="label-row">
+        <span>3. Elbow / Forearm (θ3 - Sumbu z2)</span>
+        <div class="input-wrap">
+          <input type="number" id="num-elbow" min="0" max="180" value="90" onchange="syncFromNumber('elbow', this.value)">
+          <span>°</span>
+        </div>
+      </div>
+      <input type="range" id="slider-elbow" min="0" max="180" value="90" oninput="syncFromSlider('elbow', this.value)">
+    </div>
+
+    <!-- Joint 4: Gripper -->
+    <div class="control-group">
+      <div class="label-row">
+        <span>4. End-Effector (Gripper)</span>
+        <div class="input-wrap">
+          <input type="number" id="num-gripper" min="0" max="180" value="90" onchange="syncFromNumber('gripper', this.value)">
+          <span>°</span>
+        </div>
+      </div>
+      <input type="range" id="slider-gripper" min="0" max="180" value="90" oninput="syncFromSlider('gripper', this.value)">
+    </div>
+
+    <!-- Tombol Preset Sequence -->
+    <div class="presets">
+      <button class="btn-preset" onclick="runPresetSequence(90, 90, 90, 90)">🏠 Home Position</button>
+      <button class="btn-preset" onclick="runPresetSequence(45, 135, 60, 20)">🦾 Posisi Ambil (Pick)</button>
+      <button class="btn-preset" onclick="runPresetSequence(140, 80, 110, 150)">📦 Posisi Taruh (Place)</button>
+    </div>
+  </div>
+
+  <script>
+    let client = null;
+    let isLimitActive = false;
+    const brokerUrl = 'wss://broker.hivemq.com:8884/mqtt';
+
+    function setControlsDisabled(disabled) {
+      const ids = ['base', 'shoulder', 'elbow', 'gripper'];
+      ids.forEach(j => {
+        document.getElementById(`slider-${j}`).disabled = disabled;
+        document.getElementById(`num-${j}`).disabled = disabled;
+      });
+      document.querySelectorAll('.btn-preset').forEach(btn => btn.disabled = disabled);
+    }
+
+    function connectMQTT() {
+      if (client) {
+        client.end();
+      }
+      const devId = document.getElementById('deviceId').value.trim();
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = 'Menghubungkan...';
+      badge.className = 'badge disconnected';
+
+      client = mqtt.connect(brokerUrl);
+
+      client.on('connect', () => {
+        badge.textContent = 'Terhubung (HiveMQ)';
+        badge.className = 'badge connected';
+        // Subscribe ke topik telemetri & status limit switch dari ESP32
+        client.subscribe(`praktikum/${devId}/telemetry`);
+        client.subscribe(`praktikum/${devId}/status/limit`);
+      });
+
+      client.on('message', (topic, message) => {
+        const msg = message.toString();
+
+        if (topic.endsWith('/telemetry')) {
+          try {
+            const data = JSON.parse(msg);
+            ['base', 'shoulder', 'elbow', 'gripper'].forEach(j => {
+              if (data[j] !== undefined) {
+                document.getElementById(`tele-${j}`).textContent = `${data[j]}°`;
+              }
+            });
+          } catch (e) {
+            console.error('Gagal parse JSON telemetri:', e);
+          }
+        } else if (topic.endsWith('/status/limit')) {
+          const banner = document.getElementById('limitBanner');
+          const safetyBadge = document.getElementById('safetyBadge');
+
+          if (msg === 'LIMIT_REACHED') {
+            isLimitActive = true;
+            banner.classList.add('active');
+            safetyBadge.textContent = 'LIMIT REACHED!';
+            safetyBadge.className = 'badge danger';
+            setControlsDisabled(true);
+          } else {
+            isLimitActive = false;
+            banner.classList.remove('active');
+            safetyBadge.textContent = 'STATUS: AMAN';
+            safetyBadge.className = 'badge safe';
+            setControlsDisabled(false);
+          }
+        }
+      });
+
+      client.on('error', (err) => {
+        console.error('MQTT Error:', err);
+        badge.textContent = 'Error Koneksi';
+        badge.className = 'badge disconnected';
+      });
+
+      client.on('close', () => {
+        badge.textContent = 'Terputus';
+        badge.className = 'badge disconnected';
+      });
+    }
+
+    function publishAngle(joint, angle) {
+      if (isLimitActive) return;
+      const devId = document.getElementById('deviceId').value.trim();
+      if (client && client.connected && devId !== '') {
+        const topic = `praktikum/${devId}/cmd/${joint}`;
+        client.publish(topic, angle.toString());
+      }
+    }
+
+    function syncFromSlider(joint, val) {
+      document.getElementById(`num-${joint}`).value = val;
+      publishAngle(joint, val);
+    }
+
+    function syncFromNumber(joint, val) {
+      let angle = Math.max(0, Math.min(180, parseInt(val) || 0));
+      document.getElementById(`num-${joint}`).value = angle;
+      document.getElementById(`slider-${joint}`).value = angle;
+      publishAngle(joint, angle);
+    }
+
+    // Preset Sequence: Menggerakkan tiap sendi secara berurutan & halus
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+    async function runPresetSequence(base, shoulder, elbow, gripper) {
+      if (isLimitActive) return;
+      const sequence = [
+        { joint: 'base', angle: base },
+        { joint: 'shoulder', angle: shoulder },
+        { joint: 'elbow', angle: elbow },
+        { joint: 'gripper', angle: gripper }
+      ];
+
+      for (const step of sequence) {
+        if (isLimitActive) break; // Langsung batal jika limit terpicu di tengah jalan
+        document.getElementById(`slider-${step.joint}`).value = step.angle;
+        document.getElementById(`num-${step.joint}`).value = step.angle;
+        publishAngle(step.joint, step.angle);
+        await sleep(550); // Jeda antar sendi agar terlihat berurutan
+      }
+    }
+
+    window.onload = connectMQTT;
+  </script>
+</body>
+</html>
